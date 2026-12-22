@@ -52,9 +52,38 @@ original scrape is kept and the candidate reports the gap as before.
 Promotion downloads that exact artifact, verifies it, then commits
 `extension/db/data.json`, `data/coursenumbers.txt`, and `data/coursedic.json`
 together on the selected branch. All three files are copied byte-for-byte.
+Before committing, `node scripts/course-version.js` runs the browser's schema
+checks and derives `extension/db/version.json` from the installed bytes.
+The workflow stages this marker in the same commit. The preview marker from
+the candidate is **not** copied. Candidates, betas and local analyses ignore
+the production cache and never contact the feed.
 Advancing the checker baselines prevents already-collected courses and semesters
 from being reported repeatedly as new. Promotion does not scrape, regenerate
 percentiles, install archived extension code, or submit anything to the stores.
+
+## Live dataset
+
+The only live feed is
+`https://raw.githubusercontent.com/SalisMaxima/dtu-course-analyzer/master/extension/db/`.
+Promotion on another branch is not live until merged into `master`. Keep
+the repository public. To roll back, restore a reviewed dataset, marker and
+matching checker baselines together. No extension release is needed for
+compatible data changes.
+
+`version.json` contains `schema: 1`, `courses` and `sha256` (the lowercase
+SHA-256 of the exact `data.json` bytes, **not** a Git revision or extension
+version). An equal hash costs only a marker request. The extension also
+reuses its packaged copy if the feed rolls back to that hash. Only the two
+fixed HTTPS paths are fetched; no redirects or URLs supplied by the marker
+are followed. The marker is limited to 1 KiB and the dataset to 12 MiB
+after decompression, with a 20-second timeout per request.
+
+Malformed, incompatible or mismatched responses (including a CDN serving
+different commits) never replace the active snapshot. Checks retry at the
+next daily interval. One IndexedDB transaction replaces the records, table
+summaries and hash. The checksum detects mismatches, not publisher identity:
+trust depends on HTTPS and review of changes to `master`. Keep application
+logic in the store package; ship a compatible reader before changing schema.
 
 GitHub assigns immutable artifact IDs, so selecting an ID identifies the exact
 build you reviewed. Existing artifacts are not overwritten by this workflow.

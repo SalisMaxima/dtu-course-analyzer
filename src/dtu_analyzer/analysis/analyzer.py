@@ -6,6 +6,7 @@ and generates the extension data files.
 """
 
 import json
+from pathlib import Path
 import sys
 from typing import Dict, List, Any, Optional, Tuple
 
@@ -287,12 +288,17 @@ def process_courses(courseDic: Dict) -> Dict:
     return db
 
 
+def write_preview(extension, dataset):
+    """Keep local analyses and candidate reviews independent of the production feed."""
+    (extension / "db/data.json").write_text(json.dumps(dataset, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (extension / "db/version.json").write_text('{"preview":true}\n')
+
+
 def generate_extension_data(db: Dict, folder: str):
     """
     Generate extension data file (db/data.json).
 
-    The extension fetches this lazily (content script and db.html), so it is
-    written compact. A formatted copy goes to data/data.json for debugging.
+    Write a local preview and a formatted copy to data/data.json for debugging.
 
     Args:
         db: Processed course database
@@ -301,8 +307,7 @@ def generate_extension_data(db: Dict, folder: str):
     extFilename = f'{folder}/db/data.json'
 
     try:
-        with open(extFilename, 'w') as outfile:
-            json.dump(db, outfile, ensure_ascii=False, separators=(',', ':'))
+        write_preview(Path(folder), db)
         logger.info(f"Wrote extension data to {extFilename}")
     except IOError as e:
         logger.error(f"Failed to write extension data: {e}")
@@ -340,7 +345,7 @@ def main():
     # Process courses and calculate metrics
     db = process_courses(courseDic)
 
-    # Generate output files (db.html is static and reads db/data.json itself)
+    # Generate output files
     try:
         generate_extension_data(db, folder)
     except IOError as e:

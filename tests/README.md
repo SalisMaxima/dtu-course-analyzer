@@ -47,6 +47,14 @@ Uses the built-in `node:test` runner only - no npm install required.
 node --test tests/
 ```
 
+### `test_extension_updates.py`
+
+`pytest tests/test_extension_updates.py` builds both store ZIPs and exercises
+the background scripts with real IndexedDB and intercepted HTTPS requests.
+The browser test uses installed Google Chrome or Playwright Chromium, and
+skips if neither is installed. Browser extension events are simulated; also
+load the packaged extensions before submission.
+
 ## Running All Tests
 
 Run both validation scripts:

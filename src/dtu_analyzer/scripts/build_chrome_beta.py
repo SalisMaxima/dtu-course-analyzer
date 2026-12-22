@@ -8,7 +8,7 @@ import shutil
 from urllib.parse import urlsplit
 import zipfile
 
-from ..analysis.analyzer import extract_grade_results, insertPercentile
+from ..analysis.analyzer import extract_grade_results, insertPercentile, write_preview
 from ..analysis.exam_classification import classify_course
 
 GRADE_FIELDS = {"avg", "avgp", "pp", "grades", "grading_scale", "passpercent",
@@ -95,7 +95,7 @@ def main(argv=None):
     reports = [json.loads(path.read_text()) for path in args.report]
     dataset = build_dataset(base, reports)
     shutil.copytree(args.extension, args.output)
-    (args.output / "db/data.json").write_text(json.dumps(dataset, ensure_ascii=False, separators=(",", ":")))
+    write_preview(args.output, dataset)
     manifest_path = args.output / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
     manifest.update(name="DTU Course Analyzer Beta", version="2.5.0.3", version_name="2.5.0-beta.3")

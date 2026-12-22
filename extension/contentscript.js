@@ -1,5 +1,3 @@
-// contentscript.js - Version 2.4.0
-
 // 1. Configuration (Must be defined BEFORE running logic)
 const outputArr = [
   ["Average grade", "avg", "", 12],
@@ -16,7 +14,7 @@ const METRIC_HELP = {
   "Percentage passed": "The percentage of registered participants who passed the selected exam, including absent participants in the denominator. This uses DTU's rounded summary percentage, so it may differ slightly from the percentage calculated from the histogram counts. Higher is better.",
   "Course rating percentile": "Courses are ranked using responses to the course-review question: ‘Overall I think the course is good.’ Higher means more positive ratings.",
   "Workscore percentile": "Courses are ranked using responses to: ‘5 points are allocated to 9 h/week (45 h/week in the 3-week period). I think my workload in the course is [Much less … Much more].’ Higher means a lower reported workload relative to that expectation.",
-  "Lazyscore percentile": "The pass-rate percentile and lower-workload percentile are combined with equal weight, then courses are ranked again. The displayed value is that final percentile, not simply the average of the two inputs. Higher indicates a combination of higher pass rates and lower reported workload — the beer-friendly score. 🍺 This score comes from the bundled course-score dataset and does not change when you switch exams.",
+  "Lazyscore percentile": "The pass-rate percentile and lower-workload percentile are combined with equal weight, then courses are ranked again. The displayed value is that final percentile, not simply the average of the two inputs. Higher indicates a combination of higher pass rates and lower reported workload — the beer-friendly score. 🍺 This score comes from the local course dataset and does not change when you switch exams.",
 };
 METRIC_HELP["Percent passed"] = METRIC_HELP["Percentage passed"];
 
@@ -45,24 +43,7 @@ function getCourseId() {
   return DTUAnalyzer.getCourseIdFromPath(window.location.pathname);
 }
 
-// 3. Load packaged course data (async, does not block the page)
-// Returns { ok: true, db } or { ok: false, reason } so a broken install stays
-// distinguishable from a course we simply have no data for
-async function loadData() {
-  try {
-    const response = await fetch(chrome.runtime.getURL("db/data.json"));
-    if (!response.ok) {
-      console.error("DTU Analyzer: Failed to load db/data.json (HTTP " + response.status + ")");
-      return { ok: false, reason: "HTTP " + response.status };
-    }
-    return { ok: true, db: await response.json() };
-  } catch (e) {
-    console.error("DTU Analyzer: Failed to load course data:", e);
-    return { ok: false, reason: e.message };
-  }
-}
-
-// 4. UI Generation Functions
+// 3. UI Generation Functions
 
 // Find where to insert the stats table, with fallbacks for DTU markup changes
 function findInsertionPoint() {
@@ -165,7 +146,7 @@ function presentData(data, courseId, loadError) {
       addRow(tbody, "Data available but no metrics found");
     }
   } else if (loadError) {
-    addRow(tbody, "Course data could not be loaded (" + loadError + ") - try reinstalling");
+    addRow(tbody, "Course data could not be loaded - try reloading the page.");
   } else {
     addRow(tbody, "No data found for this course");
   }
@@ -583,7 +564,7 @@ function addRow(tbody, contentLeft, value = "", unit = "", colored = false, maxV
   tbody.appendChild(tr);
 }
 
-// 5. Main Execution Logic
+// 4. Main Execution Logic
 async function main() {
   try {
     const courseId = getCourseId();
@@ -593,13 +574,15 @@ async function main() {
       return;
     }
 
-    const result = await loadData();
-    if (!result.ok) {
-      presentData(null, courseId, result.reason);
+    let courseData;
+    try {
+      ({ data: courseData } = await DTUAnalyzer.request({ type: "getCourse", courseId }));
+    } catch (error) {
+      console.error("DTU Analyzer: Failed to load course data:", error);
+      presentData(null, courseId, true);
       return;
     }
 
-    const courseData = result.db[courseId];
     if (courseData) {
       presentData(courseData, courseId);
     } else {

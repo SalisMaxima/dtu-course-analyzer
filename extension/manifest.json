@@ -1,7 +1,7 @@
 {
-  "name": "DTU Course Analyzer 2.5.1",
-  "description": "Analyzes and scores courses on kurser.dtu.dk",
-  "version": "2.5.1",
+  "name": "DTU Course Analyzer",
+  "description": "Compare DTU course grades and evaluations locally, with automatic daily checks for updated public course data.",
+  "version": "2.6.0",
   "manifest_version": 3,
   "icons": {
     "16": "icon16.png",
@@ -25,21 +25,12 @@
   "action": {
     "default_icon": "icon128.png"
   },
-  "host_permissions": [
-    "https://kurser.dtu.dk/*"
-  ],
   "permissions": [
-    "storage"
+    "storage",
+    "alarms"
   ],
-  "web_accessible_resources": [
-    {
-      "resources": [
-        "db/data.json"
-      ],
-      "matches": [
-        "https://kurser.dtu.dk/*"
-      ]
-    }
-  ],
-  "version_name": "2.5.1"
+  "incognito": "not_allowed",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'self' https://raw.githubusercontent.com/SalisMaxima/dtu-course-analyzer/master/extension/db/"
+  }
 }

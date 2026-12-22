@@ -91,9 +91,16 @@ jobs:
           --repository "$GITHUB_REPOSITORY"
           --run-id "$CANDIDATE_RUN_ID" --artifact-id "$CANDIDATE_ARTIFACT_ID"
 
-      - name: Commit the verified dataset and checker baselines together
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate with the extension and generate the public version marker
+        run: node scripts/course-version.js
+
+      - name: Commit the verified dataset, version and checker baselines together
         run: |
-          git add -- extension/db/data.json data/coursenumbers.txt data/coursedic.json
+          git add -- extension/db/data.json extension/db/version.json data/coursenumbers.txt data/coursedic.json
           if git diff --cached --quiet; then
             echo 'The reviewed dataset is already installed; no commit needed.' >> "$GITHUB_STEP_SUMMARY"
             exit 0

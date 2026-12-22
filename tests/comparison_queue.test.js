@@ -10,7 +10,12 @@ function worker({ failFirstWrite = false } = {}) {
   let failed = false;
   const chrome = {
     action: { onClicked: { addListener() {} } },
-    runtime: { onMessage: { addListener(fn) { listeners.push(fn); } } },
+    alarms: { onAlarm: { addListener() {} } },
+    runtime: {
+      onMessage: { addListener(fn) { listeners.push(fn); } },
+      onInstalled: { addListener() {} },
+      onStartup: { addListener() {} },
+    },
     storage: { local: {
       get(key, callback) { setImmediate(() => callback({ [key]: stored.slice() })); },
       set(items, callback) {
@@ -28,9 +33,9 @@ function worker({ failFirstWrite = false } = {}) {
     } },
   };
   const context = vm.createContext({ chrome, console });
-  context.importScripts = (file) => vm.runInContext(
+  context.importScripts = (...files) => files.forEach(file => vm.runInContext(
     fs.readFileSync(path.join(__dirname, '../extension', file), 'utf8'), context
-  );
+  ));
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../extension/background.js'), 'utf8'), context);
   const send = (action, courseId) => new Promise(resolve => {
     assert.equal(listeners[0]({ type: 'updateComparison', action, courseId }, {},
