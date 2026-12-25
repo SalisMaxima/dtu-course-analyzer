@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import shutil
 
-from ..analysis.analyzer import process_courses
+from ..analysis.analyzer import process_courses, write_preview
 from ..analysis.publication_guard import publication_issues
 from .build_chrome_beta import build_dataset
 from .candidate_provenance import write_provenance
@@ -58,7 +58,7 @@ def main(argv=None):
                                  for e in r.get("exams", []))],
     }, indent=2) + "\n")
     shutil.copytree(args.extension, args.output / "extension")
-    (args.output / "extension/db/data.json").write_text(json.dumps(candidate, ensure_ascii=False, separators=(",", ":")))
+    write_preview(args.output / "extension", candidate)
     (args.output / "data").mkdir()
     (args.output / "data/coursenumbers.txt").write_bytes(course_bytes)
     (args.output / "data/coursedic.json").write_bytes(raw_bytes)

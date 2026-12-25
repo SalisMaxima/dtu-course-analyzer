@@ -1,5 +1,5 @@
 // table.js - Vanilla JS course table for db.html (no jQuery/DataTables)
-// Loads db/data.json, renders pages of 50 rows with sorting and bilingual search.
+// Loads local course summaries, renders pages of 50 rows with sorting and bilingual search.
 
 const PAGE_SIZE = 50;
 
@@ -367,13 +367,14 @@ function initEvents() {
 async function initTable() {
   let db;
   try {
-    const response = await fetch("db/data.json");
-    if (!response.ok) {
-      throw new Error("HTTP " + response.status);
-    }
-    db = await response.json();
+    const result = await DTUAnalyzer.request({ type: "getCourseTable" });
+    db = result.data;
+    const version = result.version ? result.version.slice(0, 12) : "local preview";
+    const status = result.cacheUnavailable ? "Updates unavailable: local storage failed"
+      : result.version ? "Checks GitHub daily for updates" : "Updates disabled";
+    document.getElementById("dataset-version").textContent = `Dataset: ${version} · ${status}`;
   } catch (e) {
-    console.error("DTU Analyzer: Failed to load db/data.json:", e);
+    console.error("DTU Analyzer: Failed to load course data:", e);
     const info = document.getElementById("table-info");
     if (info) info.textContent = "Failed to load course data.";
     return;

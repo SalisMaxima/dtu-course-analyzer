@@ -115,6 +115,7 @@ def test_production_command_dry_run_and_incomplete_feedback_protection(tmp_path)
             "--output", str(tmp_path / "candidate")]
     assert main(args) == 0
     assert (ext / "db/data.json").read_text() == original
+    assert json.loads((tmp_path / "candidate/extension/db/version.json").read_text()) == {"preview": True}
     assert json.loads((tmp_path / "candidate/validation.json").read_text())["publishable"]
     evidence["courses"]["10415"]["pages"]["info"]["content"]["evaluation_link_count"] = 1
     path.write_text(json.dumps(evidence))

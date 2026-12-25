@@ -43,11 +43,10 @@ function renderer(script) {
     },
     window: { location: { pathname: "/course/01020", hash: "#compare" } },
     chrome: {
-      runtime: {},
+      // Leave automatic table initialization pending; tests provide their fixtures.
+      runtime: { sendMessage() {} },
       storage: { local: { get: (key, cb) => cb({}) }, onChanged: { addListener() {} } },
     },
-    // Leave automatic table initialization pending; tests provide their fixtures.
-    fetch: () => new Promise(() => {}),
   });
   for (const file of ["js/course-utils.js", script]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../extension", file), "utf8"), context);

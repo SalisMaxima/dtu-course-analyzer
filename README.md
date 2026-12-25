@@ -1,6 +1,11 @@
 # DTU Course Analyzer
 
-**Version 2.5.1** - A browser extension that analyzes and scores courses on kurser.dtu.dk with comprehensive grade distributions and course evaluations.
+**Version 2.6.0** - A browser extension that analyzes and scores courses on kurser.dtu.dk with comprehensive grade distributions and course evaluations.
+
+**New in 2.6.0:**
+- Automatic daily checks for reviewed course data. Only a changed dataset is downloaded.
+- Offline access from the first launch. Course pages read one local record, not the entire database.
+- Chrome and Firefox packages built from the same source. See the [privacy policy](docs/PrivacyPolicy.md).
 
 **New in 2.5.1:**
 - Updated course data (October 2026), including summer 2026 exam results and newly listed courses
@@ -134,33 +139,43 @@ python scraper.py
 python validator.py coursedic.json
 ```
 
-### 5. Generate Extension Files
+### 5. Preview or publish data
+
+For a local analysis only, run `dtu-analyze` against a **copy** of `extension/`.
+It replaces `db/data.json` and marks that copy as an offline preview. Do not
+commit previews or submit them to the stores.
+
+For production, follow [review and promotion](docs/promoting-course-data.md).
+The browser checks the public version on installation and about once a day
+while running, catching up after a missed check at startup. It uses the
+last verified local snapshot while checking. Reload an open course or
+database page to see an update. The database footer identifies the snapshot.
+
+## Chrome and Firefox store releases
+
+Use a clean checkout of `master` after the reviewed feed has been published.
+For a code release, bump `extension/manifest.json` and update the
+[listing notes](docs/CHROME_WEB_STORE_RELEASE_NOTES.md). From the repository
+root with Python 3.10+ and Node 20+:
+
 ```bash
-python analyzer.py extension
+node --test tests/
+PYTHONPATH=src python -m dtu_analyzer.scripts.build_extensions
 ```
 
-This generates:
-- `extension/db/data.js` - Extension data bundle
-- `data.json` - Analysis results
-- `extension/db.html` - DataTables HTML view
+Upload the matching `dist/dtu-course-analyzer-{chrome,firefox}-VERSION.zip`
+to the Chrome Developer Dashboard or Firefox Add-ons. Confirm the Firefox
+listing's add-on ID matches the existing submission before uploading.
+There is no minification, generated JavaScript, or third-party runtime.
+Provide the source commit and the build command above to reviewers.
 
-## Chrome Web Store Release
-
-1. Log in to the Chrome Developer Dashboard with `dtu.course.analyzer@gmail.com`.
-2. Make sure the course data is updated on the main Chrome release branch by running the full scrape and update workflow. The scrape usually takes about 90 minutes to finish.
-3. Generate the extension files after the scrape:
-   ```bash
-   dtu-analyze extension
-   ```
-4. Bump the version number in `extension/manifest.json`. Keep the project version files in sync when preparing a tagged release.
-5. Update the Chrome Web Store release notes in `docs/CHROME_WEB_STORE_RELEASE_NOTES.md`.
-6. Zip the contents of the `extension` folder, not the folder itself:
-   ```bash
-   cd extension
-   zip -r ../dtu-course-analyzer-vX.Y.Z.zip .
-   ```
-7. In the Chrome Developer Dashboard, upload the ZIP under "Pakker".
-8. Publish the new package and wait for Chrome Web Store approval.
+Both listings should disclose automatic public downloads and link to the
+[privacy policy](docs/PrivacyPolicy.md). The single purpose is showing and
+comparing DTU course statistics. `storage` saves comparisons and the next
+check time; `alarms` runs checks without polling open tabs. The content script
+matches only HTTPS DTU course pages. No broad host access is requested.
+The update host serves public CORS responses; the extension never downloads
+logic. Firefox desktop 140+ uses the built-in no-data-collection declaration.
  
 ## Testing
 
@@ -186,18 +201,7 @@ python validator.py coursedic.json
 4. Select the `extension` directory
 
 ### Firefox
-```bash
-# Install web-ext globally
-npm install --global web-ext
-
-# Run extension in temporary Firefox instance
-cd extension
-web-ext run
-```
-
-## Branch Structure
-
-- **master**: Chrome extension version (uses Manifest V3 `service_worker`)
-- **firefox**: Firefox extension version (uses `scripts: ["background.js"]`, includes `browser_specific_settings`)
-
-**Note**: The `source-code/` folder is maintained on the **firefox** branch only, as required for Firefox Add-ons submission.
+Build the packages as above. In `about:debugging#/runtime/this-firefox`,
+choose **Load Temporary Add-on** and select the Firefox ZIP. Grant access
+to `kurser.dtu.dk` if prompted. The `source-code/` directory is a historical
+submission mirror, not the current build input.

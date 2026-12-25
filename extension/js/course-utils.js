@@ -144,9 +144,9 @@
     });
   }
 
-  function updateSelection(action, courseId) {
+  function request(message) {
     return new Promise((resolve, reject) => {
-      chrome.runtime.sendMessage({ type: "updateComparison", action, courseId }, (result) => {
+      chrome.runtime.sendMessage(message, (result) => {
         const error = chrome.runtime.lastError;
         if (error || !result || result.error) {
           reject(new Error(error ? error.message : (result && result.error) || "No response"));
@@ -155,6 +155,10 @@
         resolve(result);
       });
     });
+  }
+
+  function updateSelection(action, courseId) {
+    return request({ type: "updateComparison", action, courseId });
   }
 
   const api = {
@@ -170,6 +174,7 @@
     normalizeGrades,
     normalizeSelection,
     readSelection,
+    request,
     toggleSelection,
     writeSelection,
     updateSelection,

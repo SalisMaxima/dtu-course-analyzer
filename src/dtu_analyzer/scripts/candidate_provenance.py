@@ -21,7 +21,7 @@ def git(root, *args):
 def runtime_hash(root):
     """Bind the candidate to tracked extension/pipeline code, excluding live data."""
     paths = git(root, "ls-files", "-z", "--", "extension", "src/dtu_analyzer",
-                "pyproject.toml", "requirements.txt", ".github/workflows/scrape.yml",
+                "pyproject.toml", "requirements.txt", "scripts/course-version.js", ".github/workflows/scrape.yml",
                 ".github/workflows/promote-course-data.yml").split("\0")
     files = {p: sha256((Path(root) / p).read_bytes()) for p in sorted(filter(None, paths))
              if p != "extension/db/data.json"}
