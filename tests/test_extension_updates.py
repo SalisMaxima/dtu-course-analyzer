@@ -76,7 +76,7 @@ def test_versioned_updates(browser_page):
                               if (!listeners.some(fn => fn(msg, {}, reply))) throw Error('Unhandled message');
                           }},
                 action: {onClicked: event},
-                alarms: {onAlarm: event, create(name, options) {window.alarm = options;}},
+                alarms: {onAlarm: event, create(name, options) {window.alarm = options; window.alarmCreates = (window.alarmCreates || 0) + 1;}},
                 storage: {local: {get: () => saved, set: values => Object.assign(saved, values)}}
             });
         }""")
@@ -92,7 +92,8 @@ def test_versioned_updates(browser_page):
 
     page.route("**/*", serve)
     start()
-    page.evaluate("scheduleUpdates()")
+    page.evaluate("Promise.all([scheduleUpdates(), scheduleUpdates()])")
+    assert page.evaluate("window.alarmCreates") == 1
     page.evaluate("scheduleUpdates()")
     assert page.evaluate("alarm.periodInMinutes") == 1440
     assert requests == ["version.json"]

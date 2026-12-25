@@ -18,18 +18,19 @@ def build(extension=Path("extension"), output=Path("dist")):
              "js/language-toggle.js", "js/table.js"]
     output.mkdir(parents=True, exist_ok=True)
     for browser in ("chrome", "firefox"):
+        browser_manifest = dict(manifest)
         if browser == "firefox":
-            manifest["background"] = {
+            browser_manifest["background"] = {
                 "scripts": ["js/course-utils.js", "js/dataset.js", "js/course-data.js", "background.js"]
             }
-            manifest["browser_specific_settings"] = {"gecko": {
+            browser_manifest["browser_specific_settings"] = {"gecko": {
                 "id": "dtu.course.analyzer@gmail.com",
                 "strict_min_version": "140.0",
                 "data_collection_permissions": {"required": ["none"]},
             }}
-        archive = output / f"dtu-course-analyzer-{browser}-{manifest['version']}.zip"
+        archive = output / f"dtu-course-analyzer-{browser}-{browser_manifest['version']}.zip"
         with ZipFile(archive, "w", ZIP_DEFLATED) as stream:
-            stream.writestr("manifest.json", json.dumps(manifest, indent=2) + "\n")
+            stream.writestr("manifest.json", json.dumps(browser_manifest, indent=2) + "\n")
             for name in files:
                 stream.write(extension / name, name)
         print(f"Built {archive}")

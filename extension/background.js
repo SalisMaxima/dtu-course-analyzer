@@ -34,17 +34,24 @@ const UPDATE_ALARM = "dtu-course-data";
 const DAY_MINUTES = 24 * 60;
 const api = globalThis.browser || chrome;
 
-async function scheduleUpdates() {
-    // Firefox clears alarms on restart. Preserve the deadline across short sessions.
-    const { nextCourseCheck = 0 } = await api.storage.local.get("nextCourseCheck");
-    const now = Date.now();
-    const due = nextCourseCheck <= now || nextCourseCheck > now + DAY_MINUTES * 60000;
-    const when = due ? now + DAY_MINUTES * 60000 : nextCourseCheck;
-    await api.alarms.create(UPDATE_ALARM, { when, periodInMinutes: DAY_MINUTES });
-    if (due) {
-        await api.storage.local.set({ nextCourseCheck: when });
-        await DTUCourseData.update();
+let scheduling;
+
+function scheduleUpdates() {
+    if (!scheduling) {
+        scheduling = (async () => {
+            // Firefox clears alarms on restart. Preserve the deadline across short sessions.
+            const { nextCourseCheck = 0 } = await api.storage.local.get("nextCourseCheck");
+            const now = Date.now();
+            const due = nextCourseCheck <= now || nextCourseCheck > now + DAY_MINUTES * 60000;
+            const when = due ? now + DAY_MINUTES * 60000 : nextCourseCheck;
+            await api.alarms.create(UPDATE_ALARM, { when, periodInMinutes: DAY_MINUTES });
+            if (due) {
+                await api.storage.local.set({ nextCourseCheck: when });
+                await DTUCourseData.update();
+            }
+        })().finally(() => { scheduling = null; });
     }
+    return scheduling;
 }
 
 function runUpdates() {
