@@ -42,7 +42,7 @@ def authenticate(after_login=None) -> bool:
         # Add user_agent to look like a real browser
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         )
         page = context.new_page()
 
@@ -71,18 +71,30 @@ def authenticate(after_login=None) -> bool:
             # ADFS usually uses 'userNameInput' or 'UserName'
             username_selector = 'input[id="userNameInput"], input[name="UserName"], input[name="username"], input[type="email"]'
 
-            # Wait up to 30s for the redirect to finish and field to appear
-            page.wait_for_selector(username_selector, state="visible", timeout=30000)
+            # Wait for the redirect to the identity provider (not a fixed host) to start
+            try:
+                page.wait_for_url(lambda u: "kurser.dtu.dk" not in u, timeout=30000)
+            except Exception:
+                logger.warning(f"No redirect away from course site; url={page.url}")
+                # Retry by navigating directly to the login endpoint
+                page.goto("https://kurser.dtu.dk/Account/Login", wait_until="domcontentloaded", timeout=60000)
+
+            logger.info(f"Login page: {page.url} (title: {page.title()!r})")
+            page.wait_for_selector(username_selector, state="visible", timeout=60000)
 
             logger.info(f"Found username field. Logging in as {username}...")
             page.locator(username_selector).first.fill(username)
 
-            # ADFS password field
-            password_selector = 'input[id="passwordInput"], input[name="Password"], input[name="password"], input[type="password"]'
+            # Microsoft Entra style two-step flow: username first, then password
+            password_selector = 'input[id="passwordInput"], input[name="Password"], input[name="password"], input[name="passwd"], input[type="password"]'
+            if page.locator(password_selector).first.is_hidden():
+                page.keyboard.press("Enter")
+                page.wait_for_selector(password_selector, state="visible", timeout=30000)
+
             page.locator(password_selector).first.fill(password)
 
             logger.info("Submitting login form...")
-            submit_selector = 'span[id="submitButton"], button[id="submitButton"], input[type="submit"]'
+            submit_selector = 'span[id="submitButton"], button[id="submitButton"], input[type="submit"], button[type="submit"]'
 
             # Try clicking submit button, otherwise press Enter
             if page.locator(submit_selector).count() > 0:
@@ -90,10 +102,16 @@ def authenticate(after_login=None) -> bool:
             else:
                 page.keyboard.press("Enter")
 
+            # Dismiss optional "Stay signed in?" prompt
+            try:
+                page.locator('input[id="idSIButton9"]').click(timeout=5000)
+            except Exception:
+                pass
+
             # Wait for redirect back to kurser.dtu.dk
             logger.info("Waiting for redirect back to course site...")
             page.wait_for_url(
-                lambda u: "kurser.dtu.dk" in u and "sts.ait.dtu.dk" not in u,
+                lambda u: "kurser.dtu.dk" in u and "sts.ait.dtu.dk" not in u and "microsoftonline" not in u,
                 timeout=60000
             )
 
@@ -116,6 +134,7 @@ def authenticate(after_login=None) -> bool:
 
         except Exception as e:
             logger.error(f"CRITICAL ERROR: {e}")
+            logger.error(f"Current url: {page.url}")
             # Save screenshot for debugging
             screenshot_path = config.paths.root_dir / "login_error.png"
             page.screenshot(path=str(screenshot_path))
