@@ -7,7 +7,10 @@ for accessing authenticated course pages.
 
 import os
 import sys
-from playwright.sync_api import sync_playwright
+import time
+from urllib.parse import urlsplit
+
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 # Import from our modules
 from ..config import config
@@ -73,7 +76,7 @@ def authenticate(after_login=None) -> bool:
 
             # Wait for the redirect to the identity provider (not a fixed host) to start
             try:
-                page.wait_for_url(lambda u: "kurser.dtu.dk" not in u, timeout=30000)
+                page.wait_for_url(lambda u: urlsplit(u).hostname != "kurser.dtu.dk", timeout=30000)
             except Exception:
                 logger.warning(f"No redirect away from course site; url={page.url}")
                 # Retry by navigating directly to the login endpoint
@@ -102,18 +105,26 @@ def authenticate(after_login=None) -> bool:
             else:
                 page.keyboard.press("Enter")
 
-            # Dismiss optional "Stay signed in?" prompt
-            try:
-                page.locator('input[id="idSIButton9"]').click(timeout=5000)
-            except Exception:
-                pass
-
-            # Wait for redirect back to kurser.dtu.dk
+            # Wait for the redirect or the optional "Stay signed in?" prompt
             logger.info("Waiting for redirect back to course site...")
-            page.wait_for_url(
-                lambda u: "kurser.dtu.dk" in u and "sts.ait.dtu.dk" not in u and "microsoftonline" not in u,
-                timeout=60000
-            )
+            deadline = time.monotonic() + 60
+            prompt = page.locator('input[id="idSIButton9"]')
+            prompt_dismissed = False
+            while True:
+                remaining = max(1, (deadline - time.monotonic()) * 1000)
+                try:
+                    page.wait_for_url(
+                        lambda u: urlsplit(u).hostname == "kurser.dtu.dk",
+                        timeout=remaining if prompt_dismissed else min(1000, remaining),
+                    )
+                    break
+                except PlaywrightTimeoutError:
+                    remaining = (deadline - time.monotonic()) * 1000
+                    if remaining <= 0:
+                        raise
+                    if not prompt_dismissed and prompt.is_visible():
+                        prompt.click(timeout=max(1, remaining))
+                        prompt_dismissed = True
 
             # Extract Cookie
             cookies = context.cookies()
