@@ -162,17 +162,31 @@ def load_auth_state(path) -> dict:
     return normalize_auth_state(raw)
 
 
+def write_private_text(path, content: str, encoding: str = "utf-8") -> None:
+    """Write sensitive text to ``path`` with 0600 permissions before writing."""
+    path = Path(path)
+    if os.name == "posix":
+        flags = os.O_WRONLY | os.O_CREAT
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        fd = os.open(path, flags, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            os.ftruncate(fd, 0)
+            with os.fdopen(fd, "w", encoding=encoding) as handle:
+                fd = -1
+                handle.write(content)
+        finally:
+            if fd >= 0:
+                os.close(fd)
+    else:
+        path.write_text(content, encoding=encoding)
+
+
 def write_auth_state(path, state: dict) -> None:
     """Persist a normalized auth state bundle to ``path`` with 0600 perms."""
-    path = Path(path)
-    path.write_text(
-        json.dumps(normalize_auth_state(state), indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    payload = json.dumps(normalize_auth_state(state), indent=2, sort_keys=True) + "\n"
+    write_private_text(path, payload, encoding="utf-8")
 
 
 def cookie_dict(state: dict, host: str = COURSE_HOST) -> dict[str, str]:
@@ -229,9 +243,10 @@ def host_scoped_aiohttp_cookie_jar(state: dict, url: str = f"https://{COURSE_HOS
     from http.cookies import SimpleCookie
     from yarl import URL
 
+    host = urlsplit(url).hostname or COURSE_HOST
     jar = aiohttp.CookieJar()
     scoped = SimpleCookie()
-    for name, value in cookie_dict(state).items():
+    for name, value in cookie_dict(state, host).items():
         scoped[name] = value
         scoped[name]["secure"] = True
     jar.update_cookies(scoped, response_url=URL(url))

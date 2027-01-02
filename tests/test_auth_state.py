@@ -1,4 +1,6 @@
 import base64
+import os
+import stat
 from unittest.mock import MagicMock
 
 import pytest
@@ -14,6 +16,7 @@ from dtu_analyzer.auth.session import (
     session_cookie,
     session_user_agent,
     write_auth_state,
+    write_private_text,
 )
 
 
@@ -226,3 +229,29 @@ async def test_host_scoped_aiohttp_jar_keeps_secure_course_scope():
     assert jar.filter_cookies(URL("https://kurser.dtu.dk/course/01001"))
     assert not jar.filter_cookies(URL("http://kurser.dtu.dk/course/01001"))
     assert not jar.filter_cookies(URL("https://karakterer.dtu.dk/Histogram/1/01001/X"))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_write_private_text_restricts_new_and_existing_files(monkeypatch, tmp_path):
+    new_file = tmp_path / "new.b64"
+    write_private_text(new_file, "secret-payload", encoding="ascii")
+    assert stat.S_IMODE(new_file.stat().st_mode) == 0o600
+    assert new_file.read_text(encoding="ascii") == "secret-payload"
+
+    existing = tmp_path / "existing.json"
+    existing.write_text("old", encoding="utf-8")
+    os.chmod(existing, 0o644)
+    write_auth_state(existing, {"cookies": [{"name": "ASP.NET_SessionId", "value": "ok"}]})
+    assert stat.S_IMODE(existing.stat().st_mode) == 0o600
+
+    failing = tmp_path / "cannot-chmod.txt"
+    failing.write_text("previous", encoding="utf-8")
+    os.chmod(failing, 0o644)
+
+    def fail_fchmod(fd, mode):
+        raise PermissionError("chmod denied")
+
+    monkeypatch.setattr(os, "fchmod", fail_fchmod)
+    with pytest.raises(PermissionError):
+        write_private_text(failing, "new-secret")
+    assert failing.read_text(encoding="utf-8") == "previous"

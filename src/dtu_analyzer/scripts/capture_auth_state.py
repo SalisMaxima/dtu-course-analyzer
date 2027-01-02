@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import base64
-import os
 import subprocess
 import sys
 import time
@@ -26,6 +25,7 @@ from ..auth.session import (
     page_shows_authenticated_course,
     session_cookie,
     write_auth_state,
+    write_private_text,
 )
 from ..config import config
 
@@ -150,11 +150,7 @@ def main(argv=None) -> int:
     write_auth_state(output, state)
     encoded = base64.b64encode(output.read_bytes()).decode('ascii')
     b64_path = output.with_name(output.name + '.b64')
-    b64_path.write_text(encoded, encoding='ascii')
-    try:
-        os.chmod(b64_path, 0o600)
-    except OSError:
-        pass
+    write_private_text(b64_path, encoded, encoding='ascii')
     print(f'Saved auth state to {output}')
     print(f'Saved base64 secret payload to {b64_path}')
 
