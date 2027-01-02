@@ -41,6 +41,11 @@ def test_accepts_a_recent_failed_run_from_this_branch():
     verify_source_run(source_run(), "owner/repo", "123", "master", NOW)
 
 
+def test_accepts_recent_failed_run_from_legacy_workflow():
+    verify_source_run(source_run(path=".github/workflows/scrape-legacy.yml"),
+                      "owner/repo", "123", "master", NOW)
+
+
 @pytest.mark.parametrize("change,run_id", [
     ({}, "12a"),
     ({"id": 999}, "123"),

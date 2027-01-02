@@ -15,8 +15,106 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_pla
 # Import from our modules
 from ..config import config
 from ..utils.logger import setup_logger
+from .session import (
+    AuthStateError,
+    bundle_from_playwright_cookies,
+    load_auth_state,
+    page_shows_authenticated_course,
+    parse_auth_state_value,
+    playwright_cookies,
+    session_cookie,
+    session_user_agent,
+    write_auth_state,
+)
 
 logger = setup_logger('auth', 'auth.log')
+
+
+def _load_provided_auth_state():
+    """Load a clearance auth bundle from an env secret or file, if configured."""
+    state_file = os.environ.get('DTU_AUTH_STATE_FILE')
+    if state_file:
+        try:
+            return load_auth_state(state_file)
+        except (OSError, AuthStateError) as exc:
+            logger.warning(f"Could not load DTU_AUTH_STATE_FILE={state_file}: {exc}")
+    value = os.environ.get('DTU_AUTH_STATE')
+    if value:
+        try:
+            return parse_auth_state_value(value)
+        except AuthStateError as exc:
+            logger.warning(f"Could not parse DTU_AUTH_STATE: {exc}")
+    return None
+
+
+def _restore_auth_state(state, after_login=None) -> bool:
+    """Validate a stored auth bundle against kurser.dtu.dk and save it."""
+    user_agent = session_user_agent(state)
+    cookies = playwright_cookies(state)
+    if not cookies:
+        logger.error('Stored auth state contains no cookies for kurser.dtu.dk')
+        return False
+    if not session_cookie(state):
+        logger.error('Stored auth state has no ASP.NET_SessionId cookie')
+        return False
+
+    logger.info('Restoring session from stored DTU auth state...')
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, args=['--no-sandbox'])
+        context = browser.new_context(
+            user_agent=user_agent,
+            locale='da-DK',
+            timezone_id='Europe/Copenhagen',
+        )
+        try:
+            context.add_cookies(cookies)
+            page = context.new_page()
+            response = page.goto(
+                'https://kurser.dtu.dk/course/01001/info',
+                wait_until='domcontentloaded',
+                timeout=60000,
+            )
+            page.wait_for_timeout(2000)
+            current_url = page.url
+            title = page.title()
+            lowered_title = title.lower()
+            if ('/_verify' in current_url
+                    or 'verify you are human' in lowered_title
+                    or 'bekræft, at du er et menneske' in lowered_title):
+                logger.error(
+                    'Stored auth state was rejected by the Cloudflare human check '
+                    f'(url={current_url}, title={title!r}). The clearance cookie is '
+                    'probably expired or bound to a different IP/User-Agent.'
+                )
+                return False
+            if not page_shows_authenticated_course(page, response):
+                logger.error(
+                    'Stored auth state did not reach an authenticated course page '
+                    f'(url={current_url}, title={title!r})'
+                )
+                return False
+
+            refreshed_ua = None
+            try:
+                refreshed_ua = page.evaluate('navigator.userAgent')
+            except Exception:
+                pass
+            if not isinstance(refreshed_ua, str) or not refreshed_ua:
+                refreshed_ua = user_agent
+            refreshed = bundle_from_playwright_cookies(context.cookies(), refreshed_ua)
+            if not session_cookie(refreshed):
+                logger.error('Stored auth state validation lost the ASP.NET_SessionId cookie')
+                return False
+            write_auth_state(config.paths.secret_file, refreshed)
+            logger.info(f'SUCCESS: Stored auth state accepted; saved to {config.paths.secret_file}')
+            if after_login is not None:
+                after_login(browser, context, session_cookie(refreshed))
+            return True
+        except Exception as exc:
+            logger.error(f'CRITICAL ERROR validating stored auth state: {exc}')
+            return False
+        finally:
+            browser.close()
 
 
 def authenticate(after_login=None) -> bool:
@@ -29,6 +127,10 @@ def authenticate(after_login=None) -> bool:
     Returns:
         True if authentication successful, False otherwise
     """
+    provided_state = _load_provided_auth_state()
+    if provided_state is not None and _restore_auth_state(provided_state, after_login):
+        return True
+
     # Get credentials from environment variables
     username = os.environ.get("DTU_USERNAME")
     password = os.environ.get("DTU_PASSWORD")
@@ -128,15 +230,21 @@ def authenticate(after_login=None) -> bool:
 
             # Extract Cookie
             cookies = context.cookies()
-            session_cookie = next((c for c in cookies if c["name"] == "ASP.NET_SessionId"), None)
+            session_cookie_value = next((c["value"] for c in cookies if c["name"] == "ASP.NET_SessionId"), None)
 
-            if session_cookie:
+            if session_cookie_value:
                 logger.info("SUCCESS: Session cookie found!")
-                with open(config.paths.secret_file, "w") as f:
-                    f.write(session_cookie["value"])
+                try:
+                    user_agent = page.evaluate("navigator.userAgent")
+                except Exception:
+                    user_agent = None
+                if not isinstance(user_agent, str) or not user_agent:
+                    user_agent = None
+                bundle = bundle_from_playwright_cookies(cookies, user_agent)
+                write_auth_state(config.paths.secret_file, bundle)
                 logger.info(f"Cookie saved to {config.paths.secret_file}")
                 if after_login is not None:
-                    after_login(browser, context, session_cookie['value'])
+                    after_login(browser, context, session_cookie_value)
                 return True
             else:
                 logger.error("FAILURE: Login flow finished, but ASP.NET_SessionId cookie was not found")

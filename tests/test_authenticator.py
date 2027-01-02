@@ -4,6 +4,7 @@ import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from dtu_analyzer.auth import authenticator
+from dtu_analyzer.auth.session import load_auth_state, session_cookie
 
 
 @pytest.mark.parametrize(
@@ -67,12 +68,15 @@ def test_login_waits_for_redirect_or_delayed_prompt(
     monkeypatch.setattr(authenticator.config.paths, "root_dir", tmp_path)
     monkeypatch.setenv("DTU_USERNAME", "test-user")
     monkeypatch.setenv("DTU_PASSWORD", "test-password")
+    monkeypatch.delenv("DTU_AUTH_STATE", raising=False)
+    monkeypatch.delenv("DTU_AUTH_STATE_FILE", raising=False)
 
     assert authenticator.authenticate() is expected
     assert page.goto.call_count == 1
     assert prompt.click.call_count == (1 if prompt_at is not None else 0)
     assert clock[0] <= 60
     if expected:
-        assert (tmp_path / "secret.txt").read_text() == "test-session"
+        state = load_auth_state(tmp_path / "secret.txt")
+        assert session_cookie(state) == "test-session"
     else:
         assert not (tmp_path / "secret.txt").exists()

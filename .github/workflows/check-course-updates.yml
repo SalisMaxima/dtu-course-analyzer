@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, dtu-scrape]
 
     steps:
       - name: Checkout repository
@@ -21,7 +21,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v4
         with:
-          python-version: '3.12.3'
+          python-version: '3.12'
           cache: 'pip'
 
       - name: Cache Playwright browsers
@@ -46,6 +46,7 @@ jobs:
         env:
           DTU_USERNAME: ${{ secrets.DTU_USERNAME }}
           DTU_PASSWORD: ${{ secrets.DTU_PASSWORD }}
+          DTU_AUTH_STATE: ${{ secrets.DTU_AUTH_STATE }}
         run: dtu-auth
 
       - name: Run update check
@@ -58,6 +59,10 @@ jobs:
           name: check-report
           path: check_report.json
           if-no-files-found: warn
+
+      - name: Clean up local session cookies
+        if: always()
+        run: rm -f secret.txt login_error.png
 
       - name: Write summary
         if: always()

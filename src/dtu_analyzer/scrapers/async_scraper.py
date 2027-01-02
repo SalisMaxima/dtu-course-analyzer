@@ -19,6 +19,13 @@ from tqdm.asyncio import tqdm
 
 # Import from our modules
 from ..config import config
+from ..auth.session import (
+    AuthStateError,
+    cookie_dict,
+    host_scoped_aiohttp_cookie_jar,
+    load_auth_state,
+    session_user_agent,
+)
 from ..utils.logger import get_scraper_logger
 from ..parsers.grade_parser import parse_grades
 from ..parsers.review_parser import parse_reviews
@@ -88,9 +95,14 @@ def is_login_page(html: str | None, final_url: str) -> bool:
     url_lower = (final_url or "").lower()
     if "adfs" in url_lower or "/login" in url_lower or "sts." in url_lower:
         return True
+    if "/_verify" in url_lower:
+        return True
     if html:
         head = html[:5000]
         if 'id="userNameInput"' in head or 'name="UserName"' in head:
+            return True
+        head_lower = head.lower()
+        if "verify you are human" in head_lower or "bekr\u00e6ft, at du er et menneske" in head_lower:
             return True
     return False
 
@@ -417,13 +429,15 @@ async def main_async():
         logger.error(f"{config.paths.course_numbers_file} not found. Run getCourseNumbers.py first.")
         return 1
 
-    # Load Session Cookie
+    # Load Session State (legacy raw cookie or full auth-state bundle)
     try:
-        with open(config.paths.secret_file, 'r') as file:
-            key = file.read().strip()
-        logger.info(f"Session cookie loaded from {config.paths.secret_file}")
+        state = load_auth_state(config.paths.secret_file)
+        logger.info(f"Session state loaded from {config.paths.secret_file}")
     except FileNotFoundError:
         logger.error(f"{config.paths.secret_file} not found. Run auth.py first.")
+        return 1
+    except AuthStateError as exc:
+        logger.error(f"Invalid session state in {config.paths.secret_file}: {exc}")
         return 1
 
     # Checkpoint/resume: a failed run keeps its progress so it never has to
@@ -462,17 +476,21 @@ async def main_async():
     # Create semaphore to limit concurrent requests
     semaphore = asyncio.Semaphore(MAX_CONCURRENT)
 
-    # Configure aiohttp session
+    if not cookie_dict(state):
+        logger.error(f"Session state in {config.paths.secret_file} has no kurser.dtu.dk cookies")
+        return 1
+
+    # Configure aiohttp session with host-only, secure cookies
     connector = aiohttp.TCPConnector(limit=MAX_CONCURRENT, limit_per_host=MAX_CONCURRENT)
-    cookies = {'ASP.NET_SessionId': key}
+    cookie_jar = host_scoped_aiohttp_cookie_jar(state)
     headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36',
+        'User-Agent': session_user_agent(state),
         'Accept-Encoding': 'gzip, deflate'  # Request compressed responses (30-50% bandwidth reduction)
     }
 
     logger.info(f"Starting async scrape of {len(courses)} courses with {MAX_CONCURRENT} concurrent requests...")
 
-    async with aiohttp.ClientSession(connector=connector, cookies=cookies, headers=headers) as session:
+    async with aiohttp.ClientSession(connector=connector, cookie_jar=cookie_jar, headers=headers) as session:
         async def run_pass(pass_courses):
             """Collect pass_courses into courseDic; return an exit code on a fatal error."""
             # Real tasks so they can be cancelled on abort

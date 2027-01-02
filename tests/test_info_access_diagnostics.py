@@ -105,9 +105,42 @@ async def test_direct_probe_uses_scraper_cookie_scope_and_records_failure(monkey
     assert "SECRET" not in json.dumps(result)
 
 
+@pytest.mark.asyncio
+async def test_direct_probe_sends_full_auth_state_cookies_and_matching_ua(monkeypatch):
+    state = {
+        "user_agent": "Captured-Agent/1.0",
+        "cookies": [
+            {"name": "ASP.NET_SessionId", "value": "SECRET_SESSION", "domain": "kurser.dtu.dk", "path": "/"},
+            {"name": "cf_clearance", "value": "SECRET_CLEARANCE", "domain": ".kurser.dtu.dk", "path": "/"},
+            {"name": "unrelated", "value": "IGNORE", "domain": "example.com", "path": "/"},
+        ],
+    }
+
+    async def fetch(session, url, diagnostics):
+        assert session.headers["User-Agent"] == "Captured-Agent/1.0"
+        course_cookies = session.cookie_jar.filter_cookies(probe.URL("https://kurser.dtu.dk"))
+        assert set(course_cookies.keys()) == {"ASP.NET_SessionId", "cf_clearance"}
+        assert course_cookies["cf_clearance"].value == "SECRET_CLEARANCE"
+        assert not session.cookie_jar.filter_cookies(probe.URL("https://karakterer.dtu.dk"))
+        assert not session.cookie_jar.filter_cookies(probe.URL("http://kurser.dtu.dk"))
+        return HTML
+
+    monkeypatch.setattr(info, "fetch_page", fetch)
+    result = await info.direct_probe("02280", state)
+    assert result["histograms"][0]["url"] == LINK
+    dumped = json.dumps(result)
+    assert "SECRET_SESSION" not in dumped and "SECRET_CLEARANCE" not in dumped
+
+
 def test_comparison_context_is_isolated_and_checkpointed(monkeypatch, tmp_path):
-    snapshot = {"cookies": [{"value": "SECRET"}]}
+    snapshot = {
+        "cookies": [
+            {"name": "ASP.NET_SessionId", "value": "SECRET", "domain": "kurser.dtu.dk", "path": "/"},
+            {"name": "cf_clearance", "value": "SECRET_CF", "domain": ".kurser.dtu.dk", "path": "/"},
+        ]
+    }
     contexts = []
+    seen_direct = []
     class Context:
         closed = False
         def close(self):
@@ -120,13 +153,17 @@ def test_comparison_context_is_isolated_and_checkpointed(monkeypatch, tmp_path):
             return c
     login = SimpleNamespace(storage_state=lambda: snapshot,
                             pages=[SimpleNamespace(evaluate=lambda code: "Browser-Agent")])
-    async def direct(*args):
+    async def direct(course, state):
+        seen_direct.append((course, state))
         return result("links_found", [LINK])
     monkeypatch.setattr(info, "direct_probe", direct)
     monkeypatch.setattr(info, "browser_probe", lambda *args: result("links_found", [LINK]))
     report = {"courses": {"02280": {}, "02426": {}}}
     info.compare_info_access(Browser(), login, "SECRET", report, tmp_path)
     assert len(contexts) == 2 and all(c.closed for c in contexts)
+    assert len(seen_direct) == 2
+    assert all(s["user_agent"] == "Browser-Agent" for _, s in seen_direct)
+    assert all({c["name"] for c in s["cookies"]} == {"ASP.NET_SessionId", "cf_clearance"} for _, s in seen_direct)
     saved = (tmp_path / "info-report.json").read_text()
     assert "SECRET" not in saved
     assert report["courses"]["02280"]["comparison"]["outcome"] == "links_present_in_both"

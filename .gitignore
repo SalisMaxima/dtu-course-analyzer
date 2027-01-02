@@ -6,6 +6,9 @@ Prepender.pyc
 chrome_extension.zip
 firefox_extension.zip
 secret.txt
+dtu-auth-state.json
+dtu-auth-state.json.b64
+dtu-auth-state*.json*
 extension.pem
 __pycache__/
 .idea/

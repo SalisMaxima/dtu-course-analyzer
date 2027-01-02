@@ -6,15 +6,20 @@ Authentication state and response bodies stay in memory.
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from http.cookies import SimpleCookie
 import json
 import re
 import time
 from urllib.parse import urlsplit, urlunsplit
 
 import aiohttp
-from yarl import URL
 
+from ..auth.session import (
+    AuthStateError,
+    bundle_from_playwright_cookies,
+    host_scoped_aiohttp_cookie_jar,
+    normalize_auth_state,
+    session_user_agent,
+)
 from .probe_exam_classification import (
     BROWSER_USER_AGENT, extract_histogram_links, fetch_page, info_evidence,
 )
@@ -39,16 +44,14 @@ def network_url(url):
     return urlunsplit(("https", parsed.hostname, parsed.path, "", ""))
 
 
-async def direct_probe(course, cookie):
+async def direct_probe(course, cookie_or_state):
     url = f"https://kurser.dtu.dk/course/{course}/info?lang=en-GB"
-    jar = aiohttp.CookieJar()
-    scoped = SimpleCookie()
-    scoped["ASP.NET_SessionId"] = cookie
-    scoped["ASP.NET_SessionId"]["secure"] = True
-    jar.update_cookies(scoped, response_url=URL("https://kurser.dtu.dk"))
+    state = normalize_auth_state(cookie_or_state)
+    jar = host_scoped_aiohttp_cookie_jar(state, "https://kurser.dtu.dk")
+    user_agent = session_user_agent(state, BROWSER_USER_AGENT)
     diagnostics = {}
     try:
-        async with aiohttp.ClientSession(cookie_jar=jar, headers={"User-Agent": BROWSER_USER_AGENT}) as session:
+        async with aiohttp.ClientSession(cookie_jar=jar, headers={"User-Agent": user_agent}) as session:
             html = await fetch_page(session, url, diagnostics)
         return {**inspect_info(html, url, course), "requests": diagnostics}
     except Exception as exc:
@@ -148,9 +151,18 @@ def write_report(report, output):
 def compare_info_access(browser, login_context, cookie, report, output):
     snapshot = login_context.storage_state()
     agent = login_context.pages[0].evaluate("navigator.userAgent")
+    user_agent = agent if isinstance(agent, str) and agent else BROWSER_USER_AGENT
+    raw_cookies = snapshot.get("cookies") if isinstance(snapshot, dict) else None
+    try:
+        direct_state = bundle_from_playwright_cookies(raw_cookies or [], user_agent)
+    except AuthStateError:
+        direct_state = normalize_auth_state(cookie)
+        direct_state["user_agent"] = user_agent
     for course, row in report["courses"].items():
         with ThreadPoolExecutor(max_workers=1) as executor:
-            row["direct"] = executor.submit(lambda: asyncio.run(direct_probe(course, cookie))).result()
+            row["direct"] = executor.submit(
+                lambda: asyncio.run(direct_probe(course, direct_state))
+            ).result()
         write_report(report, output)
         context = None
         try:
