@@ -19,7 +19,9 @@ permissions:
 
 jobs:
   scrape-and-update:
-    runs-on: ubuntu-24.04
+    # Runs on the machine/network that captured DTU_AUTH_STATE so DTU's
+    # Cloudflare verification accepts the stored session.
+    runs-on: [self-hosted, linux, dtu-scrape]
     timeout-minutes: 350
     env:
       MAX_CONCURRENT: "2"
