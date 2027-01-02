@@ -11,8 +11,10 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 COURSE_HOST = "kurser.dtu.dk"
 DEFAULT_USER_AGENT = (
@@ -21,16 +23,6 @@ DEFAULT_USER_AGENT = (
 )
 
 _COOKIE_FIELDS = (
-    "name",
-    "value",
-    "domain",
-    "path",
-    "expires",
-    "httpOnly",
-    "secure",
-    "sameSite",
-)
-_PLAYWRIGHT_FIELDS = (
     "name",
     "value",
     "domain",
@@ -92,8 +84,11 @@ def normalize_auth_state(data) -> dict:
     outer_saved_at = parsed.get("saved_at")
     storage_state = parsed.get("storage_state")
     if isinstance(storage_state, dict):
-        parsed = {**storage_state, "user_agent": outer_ua or parsed.get("user_agent"),
-                  "saved_at": outer_saved_at or parsed.get("saved_at")}
+        parsed = {
+            **storage_state,
+            "user_agent": storage_state.get("user_agent") or outer_ua,
+            "saved_at": storage_state.get("saved_at") or outer_saved_at,
+        }
 
     raw_cookies = parsed.get("cookies")
     if raw_cookies is None and isinstance(parsed.get("cookie_dict"), dict):
@@ -115,7 +110,12 @@ def normalize_auth_state(data) -> dict:
 
     cookies = []
     for cookie in raw_cookies:
-        if not isinstance(cookie, dict) or not cookie.get("name"):
+        if (
+            not isinstance(cookie, dict)
+            or not cookie.get("name")
+            or "value" not in cookie
+            or not isinstance(cookie["value"], str)
+        ):
             continue
         item = {key: cookie[key] for key in _COOKIE_FIELDS if key in cookie}
         item.setdefault("domain", COURSE_HOST)
@@ -127,8 +127,8 @@ def normalize_auth_state(data) -> dict:
 
     return {
         "version": parsed.get("version", 1),
-        "saved_at": parsed.get("saved_at") or outer_saved_at,
-        "user_agent": parsed.get("user_agent") or outer_ua,
+        "saved_at": parsed.get("saved_at"),
+        "user_agent": parsed.get("user_agent"),
         "cookies": cookies,
     }
 
@@ -146,6 +146,8 @@ def parse_auth_state_value(value: str) -> dict:
         decoded = base64.b64decode(padded, validate=True).decode("utf-8")
     except (binascii.Error, UnicodeDecodeError) as exc:
         raise AuthStateError(f"Auth state is not valid base64 JSON: {exc}") from exc
+    if not decoded.lstrip().startswith("{"):
+        raise AuthStateError("Base64 auth state does not decode to a JSON object")
     return normalize_auth_state(decoded)
 
 
@@ -161,11 +163,16 @@ def load_auth_state(path) -> dict:
 
 
 def write_auth_state(path, state: dict) -> None:
-    """Persist a normalized auth state bundle to ``path``."""
-    Path(path).write_text(
+    """Persist a normalized auth state bundle to ``path`` with 0600 perms."""
+    path = Path(path)
+    path.write_text(
         json.dumps(normalize_auth_state(state), indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
 
 
 def cookie_dict(state: dict, host: str = COURSE_HOST) -> dict[str, str]:
@@ -173,7 +180,7 @@ def cookie_dict(state: dict, host: str = COURSE_HOST) -> dict[str, str]:
     return {
         cookie["name"]: cookie["value"]
         for cookie in state.get("cookies", [])
-        if cookie_applies_to_host(cookie, host)
+        if cookie_applies_to_host(cookie, host) and cookie.get("name") and "value" in cookie
     }
 
 
@@ -193,7 +200,7 @@ def playwright_cookies(state: dict, host: str = COURSE_HOST) -> list[dict]:
     for cookie in state.get("cookies", []):
         if not cookie_applies_to_host(cookie, host):
             continue
-        item = {key: cookie[key] for key in _PLAYWRIGHT_FIELDS if key in cookie}
+        item = {key: cookie[key] for key in _COOKIE_FIELDS if key in cookie}
         item["domain"] = cookie.get("domain") or host
         item["path"] = cookie.get("path") or "/"
         expires = item.get("expires")
@@ -214,6 +221,55 @@ def playwright_cookies(state: dict, host: str = COURSE_HOST) -> list[dict]:
             item.pop("sameSite", None)
         result.append(item)
     return result
+
+
+def host_scoped_aiohttp_cookie_jar(state: dict, url: str = f"https://{COURSE_HOST}"):
+    """Return an aiohttp CookieJar with secure, host-only course cookies."""
+    import aiohttp
+    from http.cookies import SimpleCookie
+    from yarl import URL
+
+    jar = aiohttp.CookieJar()
+    scoped = SimpleCookie()
+    for name, value in cookie_dict(state).items():
+        scoped[name] = value
+        scoped[name]["secure"] = True
+    jar.update_cookies(scoped, response_url=URL(url))
+    return jar
+
+
+def page_shows_authenticated_course(page, response=None, course: str = "01001") -> bool:
+    """Return True only for a real, logged-in course page (no challenge/wrapper)."""
+    if response is not None and not getattr(response, "ok", False):
+        return False
+    try:
+        url = page.url
+        title = page.title().lower()
+    except Exception:
+        return False
+    if urlsplit(url).hostname != COURSE_HOST or "/_verify" in url:
+        return False
+    if "verify you are human" in title or "bekræft, at du er et menneske" in title:
+        return False
+    try:
+        if page.locator('input[type="password"], input[id="userNameInput"]').count() > 0:
+            return False
+        if page.locator('iframe[src*="forceLogin"]').count() > 0:
+            return False
+        login_links = page.locator('a', has_text="Log på").or_(
+            page.locator('a', has_text="Log in")
+        )
+        if login_links.count() > 0:
+            return False
+        logout_links = page.locator('a', has_text="Log ud").or_(
+            page.locator('a', has_text="Log out")
+        )
+        if logout_links.count() == 0:
+            return False
+        content = page.content()
+    except Exception:
+        return False
+    return isinstance(content, str) and course in content
 
 
 def bundle_from_playwright_cookies(cookies: list[dict], user_agent: str | None = None,

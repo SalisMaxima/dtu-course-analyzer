@@ -24,7 +24,13 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 import aiohttp
 from bs4 import BeautifulSoup
 
-from ..auth.session import AuthStateError, cookie_dict, load_auth_state, session_user_agent
+from ..auth.session import (
+    AuthStateError,
+    cookie_dict,
+    host_scoped_aiohttp_cookie_jar,
+    load_auth_state,
+    session_user_agent,
+)
 from ..config import config
 from ..utils.logger import setup_logger
 from .get_course_numbers import get_course_numbers
@@ -208,7 +214,9 @@ async def probe_new_semesters(
 
     new_semesters: list[dict] = []
     courses_with_grade_links = 0
-    async with aiohttp.ClientSession(connector=connector, cookies=cookies, headers=headers) as session:
+    async with aiohttp.ClientSession(
+        connector=connector, cookie_jar=host_scoped_aiohttp_cookie_jar(state), headers=headers
+    ) as session:
         tasks = [fetch_grade_links_for_course(session, semaphore, c) for c in probe_courses]
         for coro in asyncio.as_completed(tasks):
             course_n, found_urls = await coro

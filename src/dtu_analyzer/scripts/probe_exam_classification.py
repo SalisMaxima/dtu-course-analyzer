@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 from collections import Counter
-from http.cookies import SimpleCookie
 import csv
 from datetime import datetime, timezone
 import json
@@ -18,7 +17,12 @@ from yarl import URL
 from ..analysis.exam_classification import classify_course, extract_schedule, parse_period, schedule_from_text
 from ..analysis.analyzer import extract_grade_results
 from ..analysis.course_history_reviews import APPROVED_HISTORY, EXTRA_HISTORY_URLS
-from ..auth.session import cookie_dict, load_auth_state, session_user_agent
+from ..auth.session import (
+    cookie_dict,
+    host_scoped_aiohttp_cookie_jar,
+    load_auth_state,
+    session_user_agent,
+)
 from ..config import config
 from ..parsers.grade_parser import parse_grades
 from ..scrapers.async_scraper import is_login_page, pace_request, retry_delay, RETRY_STATUSES, course_wrapper_url
@@ -379,14 +383,11 @@ async def run_probe(courses: list[str], output: Path) -> int:
     write_reports(report, output)
     try:
         state = load_auth_state(config.paths.secret_file)
+        if not cookie_dict(state):
+            raise ValueError("empty_session_cookie")
         # Host-only, secure cookies: never attach the authenticated session to
         # public HTTP histograms or redirects to other hosts.
-        jar = aiohttp.CookieJar()
-        scoped = SimpleCookie()
-        for name, value in cookie_dict(state).items():
-            scoped[name] = value
-            scoped[name]["secure"] = True
-        jar.update_cookies(scoped, response_url=URL(config.scraper.base_url))
+        jar = host_scoped_aiohttp_cookie_jar(state, config.scraper.base_url)
         concurrency = max(1, config.scraper.max_concurrent)
         async with aiohttp.ClientSession(
             cookie_jar=jar, connector=aiohttp.TCPConnector(limit=concurrency),

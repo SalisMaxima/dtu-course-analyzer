@@ -68,6 +68,8 @@ def test_login_waits_for_redirect_or_delayed_prompt(
     monkeypatch.setattr(authenticator.config.paths, "root_dir", tmp_path)
     monkeypatch.setenv("DTU_USERNAME", "test-user")
     monkeypatch.setenv("DTU_PASSWORD", "test-password")
+    monkeypatch.delenv("DTU_AUTH_STATE", raising=False)
+    monkeypatch.delenv("DTU_AUTH_STATE_FILE", raising=False)
 
     assert authenticator.authenticate() is expected
     assert page.goto.call_count == 1

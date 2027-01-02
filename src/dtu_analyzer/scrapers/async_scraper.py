@@ -19,7 +19,13 @@ from tqdm.asyncio import tqdm
 
 # Import from our modules
 from ..config import config
-from ..auth.session import AuthStateError, cookie_dict, load_auth_state, session_user_agent
+from ..auth.session import (
+    AuthStateError,
+    cookie_dict,
+    host_scoped_aiohttp_cookie_jar,
+    load_auth_state,
+    session_user_agent,
+)
 from ..utils.logger import get_scraper_logger
 from ..parsers.grade_parser import parse_grades
 from ..parsers.review_parser import parse_reviews
@@ -470,9 +476,13 @@ async def main_async():
     # Create semaphore to limit concurrent requests
     semaphore = asyncio.Semaphore(MAX_CONCURRENT)
 
-    # Configure aiohttp session
+    if not cookie_dict(state):
+        logger.error(f"Session state in {config.paths.secret_file} has no kurser.dtu.dk cookies")
+        return 1
+
+    # Configure aiohttp session with host-only, secure cookies
     connector = aiohttp.TCPConnector(limit=MAX_CONCURRENT, limit_per_host=MAX_CONCURRENT)
-    cookies = cookie_dict(state)
+    cookie_jar = host_scoped_aiohttp_cookie_jar(state)
     headers = {
         'User-Agent': session_user_agent(state),
         'Accept-Encoding': 'gzip, deflate'  # Request compressed responses (30-50% bandwidth reduction)
@@ -480,7 +490,7 @@ async def main_async():
 
     logger.info(f"Starting async scrape of {len(courses)} courses with {MAX_CONCURRENT} concurrent requests...")
 
-    async with aiohttp.ClientSession(connector=connector, cookies=cookies, headers=headers) as session:
+    async with aiohttp.ClientSession(connector=connector, cookie_jar=cookie_jar, headers=headers) as session:
         async def run_pass(pass_courses):
             """Collect pass_courses into courseDic; return an exit code on a fatal error."""
             # Real tasks so they can be cancelled on abort

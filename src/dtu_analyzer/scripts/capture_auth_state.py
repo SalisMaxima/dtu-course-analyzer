@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import os
 import subprocess
 import sys
 import time
@@ -22,6 +23,7 @@ from playwright.sync_api import sync_playwright
 
 from ..auth.session import (
     bundle_from_playwright_cookies,
+    page_shows_authenticated_course,
     session_cookie,
     write_auth_state,
 )
@@ -77,14 +79,23 @@ def capture(timeout: int) -> dict:
                 if has_session and host == 'kurser.dtu.dk' and not _is_challenge(page):
                     try:
                         if page.locator('input[type="password"]').count() == 0:
-                            status = f'logged in at {page.url}'
-                            if status != last_status:
-                                print(status)
-                                last_status = status
-                            page.goto(VERIFY_URL, wait_until='domcontentloaded', timeout=60000)
-                            page.wait_for_timeout(2000)
-                            if not _is_challenge(page) and urlsplit(page.url).hostname == 'kurser.dtu.dk':
-                                break
+                            login_links = page.locator('a', has_text='Log på').or_(
+                                page.locator('a', has_text='Log in')
+                            )
+                            logout_links = page.locator('a', has_text='Log ud').or_(
+                                page.locator('a', has_text='Log out')
+                            )
+                            if login_links.count() == 0 and logout_links.count() > 0:
+                                status = f'logged in at {page.url}'
+                                if status != last_status:
+                                    print(status)
+                                    last_status = status
+                                response = page.goto(
+                                    VERIFY_URL, wait_until='domcontentloaded', timeout=60000
+                                )
+                                page.wait_for_timeout(2000)
+                                if page_shows_authenticated_course(page, response, '01001'):
+                                    break
                     except Exception:
                         pass
                 page.wait_for_timeout(2000)
@@ -104,8 +115,12 @@ def capture(timeout: int) -> dict:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        '--output', default='dtu-auth-state.json',
-        help='Where to save the JSON auth state (default: %(default)s)',
+        '--output', default=None,
+        help='Where to save the JSON auth state (default: ~/dtu-auth-state.json)',
+    )
+    parser.add_argument(
+        '--keep-files', action='store_true',
+        help='Keep local auth-state files even after --set-secret succeeds',
     )
     parser.add_argument(
         '--timeout', type=int, default=600,
@@ -131,11 +146,15 @@ def main(argv=None) -> int:
         print(f'ERROR: {exc}', file=sys.stderr)
         return 1
 
-    output = Path(args.output)
+    output = Path(args.output) if args.output else Path.home() / 'dtu-auth-state.json'
     write_auth_state(output, state)
     encoded = base64.b64encode(output.read_bytes()).decode('ascii')
     b64_path = output.with_name(output.name + '.b64')
     b64_path.write_text(encoded, encoding='ascii')
+    try:
+        os.chmod(b64_path, 0o600)
+    except OSError:
+        pass
     print(f'Saved auth state to {output}')
     print(f'Saved base64 secret payload to {b64_path}')
 
@@ -152,6 +171,13 @@ def main(argv=None) -> int:
                 check=True,
             )
             print(f'Updated GitHub secret {SECRET_NAME} in {args.repo}')
+            if not args.keep_files:
+                for path in (output, b64_path):
+                    try:
+                        path.unlink()
+                    except OSError:
+                        pass
+                print('Removed local auth-state files (use --keep-files to keep them)')
         except (OSError, subprocess.CalledProcessError) as exc:
             print(f'ERROR: failed to set GitHub secret: {exc}', file=sys.stderr)
             print(

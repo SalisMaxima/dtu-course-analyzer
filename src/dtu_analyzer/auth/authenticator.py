@@ -8,7 +8,6 @@ for accessing authenticated course pages.
 import os
 import sys
 import time
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
@@ -20,6 +19,7 @@ from .session import (
     AuthStateError,
     bundle_from_playwright_cookies,
     load_auth_state,
+    page_shows_authenticated_course,
     parse_auth_state_value,
     playwright_cookies,
     session_cookie,
@@ -31,7 +31,7 @@ logger = setup_logger('auth', 'auth.log')
 
 
 def _load_provided_auth_state():
-    """Load a clearer auth bundle from an env secret or file, if configured."""
+    """Load a clearance auth bundle from an env secret or file, if configured."""
     state_file = os.environ.get('DTU_AUTH_STATE_FILE')
     if state_file:
         try:
@@ -47,7 +47,7 @@ def _load_provided_auth_state():
     return None
 
 
-def _restore_auth_state(state) -> bool:
+def _restore_auth_state(state, after_login=None) -> bool:
     """Validate a stored auth bundle against kurser.dtu.dk and save it."""
     user_agent = session_user_agent(state)
     cookies = playwright_cookies(state)
@@ -69,7 +69,7 @@ def _restore_auth_state(state) -> bool:
         try:
             context.add_cookies(cookies)
             page = context.new_page()
-            page.goto(
+            response = page.goto(
                 'https://kurser.dtu.dk/course/01001/info',
                 wait_until='domcontentloaded',
                 timeout=60000,
@@ -77,15 +77,21 @@ def _restore_auth_state(state) -> bool:
             page.wait_for_timeout(2000)
             current_url = page.url
             title = page.title()
-            if '/_verify' in current_url or 'verify you are human' in title.lower() or 'bekræft, at du er et menneske' in title.lower():
+            lowered_title = title.lower()
+            if ('/_verify' in current_url
+                    or 'verify you are human' in lowered_title
+                    or 'bekræft, at du er et menneske' in lowered_title):
                 logger.error(
                     'Stored auth state was rejected by the Cloudflare human check '
                     f'(url={current_url}, title={title!r}). The clearance cookie is '
                     'probably expired or bound to a different IP/User-Agent.'
                 )
                 return False
-            if urlsplit(current_url).hostname != 'kurser.dtu.dk' or page.locator('input[type="password"]').count() > 0:
-                logger.error(f'Stored auth state is no longer logged in (url={current_url}, title={title!r})')
+            if not page_shows_authenticated_course(page, response):
+                logger.error(
+                    'Stored auth state did not reach an authenticated course page '
+                    f'(url={current_url}, title={title!r})'
+                )
                 return False
 
             refreshed_ua = None
@@ -101,6 +107,8 @@ def _restore_auth_state(state) -> bool:
                 return False
             write_auth_state(config.paths.secret_file, refreshed)
             logger.info(f'SUCCESS: Stored auth state accepted; saved to {config.paths.secret_file}')
+            if after_login is not None:
+                after_login(browser, context, session_cookie(refreshed))
             return True
         except Exception as exc:
             logger.error(f'CRITICAL ERROR validating stored auth state: {exc}')
@@ -120,7 +128,7 @@ def authenticate(after_login=None) -> bool:
         True if authentication successful, False otherwise
     """
     provided_state = _load_provided_auth_state()
-    if provided_state is not None and _restore_auth_state(provided_state):
+    if provided_state is not None and _restore_auth_state(provided_state, after_login):
         return True
 
     # Get credentials from environment variables

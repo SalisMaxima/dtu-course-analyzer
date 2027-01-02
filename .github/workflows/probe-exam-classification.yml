@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   probe:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, dtu-scrape]
     timeout-minutes: 350
     env:
       PROBE_COURSES: ${{ inputs.courses }}
@@ -39,13 +39,14 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install -e '.[dev]'
-          playwright install --with-deps chromium
+          playwright install chromium
       - name: Test diagnostic logic
         run: python -m pytest tests/test_exam_classification.py tests/test_schedule_access_diagnostics.py tests/test_diagnostic_availability.py tests/test_grade_results.py tests/test_info_access_diagnostics.py
       - name: Authenticate and diagnose schedule access
         env:
           DTU_USERNAME: ${{ secrets.DTU_USERNAME }}
           DTU_PASSWORD: ${{ secrets.DTU_PASSWORD }}
+          DTU_AUTH_STATE: ${{ secrets.DTU_AUTH_STATE }}
           INFO_DIAGNOSTIC_COURSES: ${{ inputs.info_courses }}
           AUTH_DIAGNOSTIC_COURSES: ${{ inputs.auth_courses || '01001,01020' }}
         run: python -m dtu_analyzer.scripts.diagnose_schedule_access
@@ -75,3 +76,7 @@ jobs:
           else
             echo 'No classification report produced; see setup/authentication logs.' >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Clean up local session cookies
+        if: always()
+        run: rm -f secret.txt login_error.png

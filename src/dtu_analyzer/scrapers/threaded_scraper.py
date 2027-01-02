@@ -90,7 +90,10 @@ def init_session(cookie_or_state) -> requests.Session:
     else:
         cookies = {'ASP.NET_SessionId': cookie_or_state}
         user_agent = session_user_agent({})
-    sess.cookies.update(cookies)
+    for name, value in cookies.items():
+        # Host-only and Secure: never send course/session cookies to other hosts
+        # such as karakterer.dtu.dk or over plain HTTP.
+        sess.cookies.set(name, value, domain='kurser.dtu.dk', path='/', secure=True)
     sess.headers.update({
         'User-Agent': user_agent
     })

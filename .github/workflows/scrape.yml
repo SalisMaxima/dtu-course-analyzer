@@ -34,7 +34,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v4
         with:
-          python-version: '3.12.3'  # Recommended: 3.12+, minimum: 3.10
+          python-version: '3.12'  # Recommended: 3.12+, minimum: 3.10
           cache: 'pip'  # Built-in pip caching
 
       - name: Cache Playwright browsers
@@ -124,6 +124,7 @@ jobs:
         env:
           DTU_USERNAME: ${{ secrets.DTU_USERNAME }}
           DTU_PASSWORD: ${{ secrets.DTU_PASSWORD }}
+          DTU_AUTH_STATE: ${{ secrets.DTU_AUTH_STATE }}
         run: |
           python -m dtu_analyzer.scripts.prepare_repair recollect \
             --raw data/coursedic.json --report exam-classification-report/report.json \
@@ -175,3 +176,7 @@ jobs:
           fi
           echo "Artifact ID: $CANDIDATE_ARTIFACT_ID" >> "$GITHUB_STEP_SUMMARY"
           echo "Artifact: $CANDIDATE_ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up local session cookies
+        if: always()
+        run: rm -f secret.txt login_error.png
