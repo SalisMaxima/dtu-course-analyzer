@@ -20,6 +20,7 @@ import concurrent.futures
 
 # Import from our modules
 from ..config import config
+from ..auth.session import AuthStateError, cookie_dict, load_auth_state, session_user_agent
 from ..utils.logger import get_scraper_logger
 from ..parsers.grade_parser import parse_grades
 from ..parsers.review_parser import parse_reviews
@@ -80,12 +81,18 @@ def pace_request():
         _last_request_time = time.monotonic()
 
 
-def init_session(cookie: str) -> requests.Session:
+def init_session(cookie_or_state) -> requests.Session:
     """Initialize and return a configured session."""
     sess = requests.Session()
-    sess.cookies.set('ASP.NET_SessionId', cookie)
+    if isinstance(cookie_or_state, dict):
+        cookies = cookie_dict(cookie_or_state)
+        user_agent = session_user_agent(cookie_or_state)
+    else:
+        cookies = {'ASP.NET_SessionId': cookie_or_state}
+        user_agent = session_user_agent({})
+    sess.cookies.update(cookies)
     sess.headers.update({
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36'
+        'User-Agent': user_agent
     })
     return sess
 
@@ -325,17 +332,19 @@ def main():
         logger.error(f"{config.paths.course_numbers_file} not found. Run getCourseNumbers.py first.")
         return 1
 
-    # Load Session Cookie
+    # Load Session State (legacy raw cookie or full auth-state bundle)
     try:
-        with open(config.paths.secret_file, 'r') as file:
-            key = file.read().strip()
-        logger.info(f"Session cookie loaded from {config.paths.secret_file}")
+        state = load_auth_state(config.paths.secret_file)
+        logger.info(f"Session state loaded from {config.paths.secret_file}")
     except FileNotFoundError:
         logger.error(f"{config.paths.secret_file} not found. Run auth.py first.")
         return 1
+    except AuthStateError as exc:
+        logger.error(f"Invalid session state in {config.paths.secret_file}: {exc}")
+        return 1
 
     # Initialize session
-    session = init_session(key)
+    session = init_session(state)
 
     courseDic = {}
     logger.info(f"Starting scrape of {len(courses)} courses using {MAX_WORKERS} threads...")

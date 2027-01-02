@@ -4,6 +4,7 @@ import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from dtu_analyzer.auth import authenticator
+from dtu_analyzer.auth.session import load_auth_state, session_cookie
 
 
 @pytest.mark.parametrize(
@@ -73,6 +74,7 @@ def test_login_waits_for_redirect_or_delayed_prompt(
     assert prompt.click.call_count == (1 if prompt_at is not None else 0)
     assert clock[0] <= 60
     if expected:
-        assert (tmp_path / "secret.txt").read_text() == "test-session"
+        state = load_auth_state(tmp_path / "secret.txt")
+        assert session_cookie(state) == "test-session"
     else:
         assert not (tmp_path / "secret.txt").exists()

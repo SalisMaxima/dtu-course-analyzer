@@ -13,6 +13,7 @@ from playwright.sync_api import sync_playwright
 
 # Import from our modules
 from ..config import config
+from ..auth.session import AuthStateError, load_auth_state, playwright_cookies, session_user_agent
 from ..utils.logger import setup_logger
 
 logger = setup_logger('course_numbers', 'course_numbers.log')
@@ -43,29 +44,26 @@ def get_course_numbers() -> bool:
     Returns:
         True if successful, False otherwise
     """
-    # Read the session cookie
+    # Read the session state (legacy raw cookie or full auth-state bundle)
     try:
-        with open(config.paths.secret_file, 'r') as file:
-            session_id = file.read().strip()
-        logger.info(f"Loaded session cookie from {config.paths.secret_file}")
+        state = load_auth_state(config.paths.secret_file)
+        logger.info(f"Loaded session state from {config.paths.secret_file}")
     except FileNotFoundError:
         logger.error(f"{config.paths.secret_file} not found. Run auth.py first.")
+        return False
+    except AuthStateError as exc:
+        logger.error(f"Invalid session state in {config.paths.secret_file}: {exc}")
         return False
 
     with sync_playwright() as p:
         logger.info("Launching browser to fetch course numbers...")
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
+            user_agent=session_user_agent(state)
         )
 
-        # Inject the cookie so we are logged in
-        context.add_cookies([{
-            "name": "ASP.NET_SessionId",
-            "value": session_id,
-            "domain": "kurser.dtu.dk",
-            "path": "/"
-        }])
+        # Inject all stored cookies (including Cloudflare clearance) so we are logged in
+        context.add_cookies(playwright_cookies(state))
 
         page = context.new_page()
 

@@ -52,6 +52,7 @@ setup(
     entry_points={
         "console_scripts": [
             "dtu-auth=dtu_analyzer.auth.authenticator:main",
+            "dtu-capture-auth=dtu_analyzer.scripts.capture_auth_state:main",
             "dtu-get-courses=dtu_analyzer.scripts.get_course_numbers:main",
             "dtu-scrape=dtu_analyzer.scrapers.async_scraper:main",
             "dtu-scrape-threaded=dtu_analyzer.scrapers.threaded_scraper:main",

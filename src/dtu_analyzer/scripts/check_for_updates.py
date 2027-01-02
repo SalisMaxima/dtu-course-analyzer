@@ -24,6 +24,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 import aiohttp
 from bs4 import BeautifulSoup
 
+from ..auth.session import AuthStateError, cookie_dict, load_auth_state, session_user_agent
 from ..config import config
 from ..utils.logger import setup_logger
 from .get_course_numbers import get_course_numbers
@@ -183,16 +184,23 @@ async def probe_new_semesters(
 ) -> list[dict]:
     """For each probed course, return any grade URLs not in the baseline."""
     try:
-        session_cookie = config.paths.secret_file.read_text().strip()
+        state = load_auth_state(config.paths.secret_file)
     except FileNotFoundError:
         raise RuntimeError(f"{config.paths.secret_file} missing; cannot probe semesters.")
-    if not session_cookie:
-        raise RuntimeError(f"{config.paths.secret_file} is empty; cannot probe semesters.")
+    except AuthStateError as exc:
+        if 'empty' in str(exc).lower():
+            raise RuntimeError(f"{config.paths.secret_file} is empty; cannot probe semesters.")
+        raise RuntimeError(f"{config.paths.secret_file} is invalid; cannot probe semesters: {exc}")
 
-    cookies = {'ASP.NET_SessionId': session_cookie}
+    cookies = cookie_dict(state)
+    if not cookies:
+        raise RuntimeError(f"{config.paths.secret_file} is empty; cannot probe semesters.")
     headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
-                      'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36',
+        'User-Agent': session_user_agent(
+            state,
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+            'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36',
+        ),
         'Accept-Encoding': 'gzip, deflate',
     }
     connector = aiohttp.TCPConnector(limit=MAX_CONCURRENT, limit_per_host=MAX_CONCURRENT)
