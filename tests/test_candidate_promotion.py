@@ -53,6 +53,12 @@ def promote(candidate, tmp_path):
                  "--repository", "owner/repo", "--run-id", "123", "--artifact-id", "456"])
 
 
+def test_accepts_candidate_from_legacy_workflow(candidate):
+    _, _, run, artifact, _ = candidate
+    legacy_run = {**run, "path": ".github/workflows/scrape-legacy.yml"}
+    verify_origin(legacy_run, artifact, "owner/repo", "123", "456")
+
+
 def test_promotes_exact_bytes_without_copying_extension_code_or_running_scraper(candidate, tmp_path):
     root, output, _, _, payload = candidate
     original_code = (root / "extension/contentscript.js").read_bytes()

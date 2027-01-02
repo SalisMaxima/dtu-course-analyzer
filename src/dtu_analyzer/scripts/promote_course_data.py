@@ -11,7 +11,7 @@ import re
 import subprocess
 import tempfile
 
-from .candidate_provenance import PROMOTION_FILES, git, runtime_hash, sha256
+from .candidate_provenance import PROMOTION_FILES, UPDATE_COURSE_WORKFLOW_PATHS, git, runtime_hash, sha256
 
 
 def verify_origin(run, artifact, repository, run_id, artifact_id):
@@ -21,7 +21,7 @@ def verify_origin(run, artifact, repository, run_id, artifact_id):
         raise ValueError("Selected run or artifact ID does not match GitHub metadata")
     if run.get("repository", {}).get("full_name") != repository or run.get("head_repository", {}).get("full_name") != repository:
         raise ValueError("Candidate must originate in this repository, not a fork")
-    if run.get("path") != ".github/workflows/scrape.yml" or run.get("event") != "workflow_dispatch":
+    if run.get("path") not in UPDATE_COURSE_WORKFLOW_PATHS or run.get("event") != "workflow_dispatch":
         raise ValueError("Candidate must come from Update Course Data")
     if run.get("status") != "completed" or run.get("conclusion") != "success":
         raise ValueError("Source run must have completed successfully")

@@ -17,7 +17,7 @@ import re
 import subprocess
 
 from .build_production_candidate import feedback_collection_issues
-from .candidate_provenance import PROMOTION_FILES
+from .candidate_provenance import PROMOTION_FILES, UPDATE_COURSE_WORKFLOW_PATHS
 
 # Evaluations and course lists change slowly, but reused data must still be recent
 MAX_SOURCE_AGE = timedelta(days=7)
@@ -32,7 +32,7 @@ def verify_source_run(run, repository, run_id, branch, now=None):
         raise ValueError("Repair run ID does not match GitHub metadata")
     if run.get("repository", {}).get("full_name") != repository or run.get("head_repository", {}).get("full_name") != repository:
         raise ValueError("Repair source must originate in this repository, not a fork")
-    if run.get("path") != ".github/workflows/scrape.yml" or run.get("event") != "workflow_dispatch":
+    if run.get("path") not in UPDATE_COURSE_WORKFLOW_PATHS or run.get("event") != "workflow_dispatch":
         raise ValueError("Repair source must be an Update Course Data run")
     if run.get("head_branch") != branch:
         raise ValueError("Repair source must come from the branch being updated")
