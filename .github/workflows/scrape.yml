@@ -90,6 +90,7 @@ jobs:
         env:
           DTU_USERNAME: ${{ secrets.DTU_USERNAME }}
           DTU_PASSWORD: ${{ secrets.DTU_PASSWORD }}
+          DTU_AUTH_STATE: ${{ secrets.DTU_AUTH_STATE }}
         run: dtu-auth
 
       - name: Update Course Numbers
